@@ -68,9 +68,13 @@ header shared by both firmwares and covered by host-side unit tests.
 
 Wiring notes:
 
-- The DevKitC's OTG connector does **not source 5 V VBUS**, and doesn't need
-  to: the pedal supply powers the Daisy, and the USB cable carries only
-  D+/D−/GND. (libDaisy's CDC device doesn't use VBUS sensing.)
+- The DevKitC's OTG connector does **not source 5 V VBUS**. The pedal supply
+  powers the Daisy, and the USB cable carries only D+/D−/GND — but stock
+  libDaisy enables **VBUS sensing** on the Seed's onboard port, so the Daisy
+  ignores a host that supplies no 5 V (symptom on the ESP32:
+  `HUB: Root port reset failed`). `make -C daisy patch-libdaisy` applies a
+  two-line libDaisy patch disabling VBUS sensing; the Daisy is self-powered
+  here, so nothing is lost.
 - GPIO19/20 are the S3's fixed internal USB PHY — don't repurpose them.
 - While the ESP32 occupies the Daisy's USB port, USB-DFU flashing of the Daisy
   is unavailable; flash it over SWD with the J-Link (or unplug the ESP32 and
@@ -102,6 +106,7 @@ Requires the [ARM GNU toolchain](https://developer.arm.com/downloads/-/arm-gnu-t
 
 ```sh
 git submodule update --init --recursive
+make -C daisy patch-libdaisy # disable VBUS sensing (see wiring notes)
 make -C libDaisy -j
 make -C DaisySP -j
 make -C daisy -j
