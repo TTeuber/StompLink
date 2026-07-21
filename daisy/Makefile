@@ -13,9 +13,15 @@ DAISYSP_DIR = ../DaisySP
 # e.g. `make program PGM_DEVICE=interface/stlink.cfg`
 PGM_DEVICE = interface/jlink.cfg
 
+# Core location, and generic Makefile.
+SYSTEM_FILES_DIR = $(LIBDAISY_DIR)/core
+include $(SYSTEM_FILES_DIR)/Makefile
+
 # libDaisy enables USB VBUS sensing on the Seed's onboard port, which makes
 # the CDC device ignore hosts that supply no 5V (like the ESP32-S3's OTG
 # port). Run `make patch-libdaisy` once after checking out submodules.
+# (Defined after the include so `all` from the core Makefile stays the
+# default goal — a rule above the include would hijack plain `make`.)
 VBUS_PATCH = $(abspath patches/libdaisy-disable-vbus-sensing.patch)
 patch-libdaisy:
 	@if git -C ../libDaisy apply --check $(VBUS_PATCH) 2>/dev/null; then \
@@ -24,7 +30,3 @@ patch-libdaisy:
 		echo "libDaisy patch already applied"; \
 	fi
 .PHONY: patch-libdaisy
-
-# Core location, and generic Makefile.
-SYSTEM_FILES_DIR = $(LIBDAISY_DIR)/core
-include $(SYSTEM_FILES_DIR)/Makefile
