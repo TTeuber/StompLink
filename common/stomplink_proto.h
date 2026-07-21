@@ -191,6 +191,10 @@ static inline int sl_param_from_tokens(const char *effect, const char *name) {
 
 static inline const char *sl__fmt_f01(char out[8], float v) {
   int mv = (int)(sl_clamp01(v) * 1000.0f + 0.5f);
+  // Re-clamp in integer space: the compiler can't bound a float->int cast, and
+  // gcc's -Wformat-truncation otherwise flags a possible overflow of out[8].
+  if (mv < 0) mv = 0;
+  if (mv > 1000) mv = 1000;
   snprintf(out, 8, "%d.%03d", mv / 1000, mv % 1000);
   return out;
 }
