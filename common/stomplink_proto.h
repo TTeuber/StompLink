@@ -184,13 +184,23 @@ static inline int sl_param_from_tokens(const char *effect, const char *name) {
 // --- Encoders -------------------------------------------------------------
 // Each writes a complete '\n'-terminated line into buf and returns its length,
 // or -1 if cap is too small. cap should be >= SL_MAX_LINE.
+//
+// Values are rendered with integer math ("0.000".."1.000") instead of
+// printf %f: newlib-nano (the default libc on the Daisy) ships without float
+// printf support and silently prints nothing for %f.
+
+static inline const char *sl__fmt_f01(char out[8], float v) {
+  int mv = (int)(sl_clamp01(v) * 1000.0f + 0.5f);
+  snprintf(out, 8, "%d.%03d", mv / 1000, mv % 1000);
+  return out;
+}
 
 static inline int sl_fmt_set_param(char *buf, size_t cap, int param, float v) {
   const char *fx = sl_effect_token(sl_param_effect(param));
   const char *name = sl_param_name(param);
   if (!fx || !name) return -1;
-  int n = snprintf(buf, cap, "p %s %s %.3f\n", fx, name,
-                   (double)sl_clamp01(v));
+  char vs[8];
+  int n = snprintf(buf, cap, "p %s %s %s\n", fx, name, sl__fmt_f01(vs, v));
   return (n > 0 && (size_t)n < cap) ? n : -1;
 }
 
@@ -226,8 +236,9 @@ static inline int sl_fmt_state(char *buf, size_t cap, const sl_state_t *s) {
                    (unsigned)s->enable_mask, (unsigned)s->owner_mask);
   if (n < 0 || (size_t)n >= cap) return -1;
   for (int p = 0; p < SL_PARAM_COUNT; ++p) {
-    int m = snprintf(buf + n, cap - (size_t)n, " %.3f",
-                     (double)sl_clamp01(s->params[p]));
+    char vs[8];
+    int m = snprintf(buf + n, cap - (size_t)n, " %s",
+                     sl__fmt_f01(vs, s->params[p]));
     if (m < 0 || (size_t)(n + m) >= cap) return -1;
     n += m;
   }
@@ -237,7 +248,8 @@ static inline int sl_fmt_state(char *buf, size_t cap, const sl_state_t *s) {
 }
 
 static inline int sl_fmt_knob(char *buf, size_t cap, int idx, float v) {
-  int n = snprintf(buf, cap, "K %d %.3f\n", idx, (double)sl_clamp01(v));
+  char vs[8];
+  int n = snprintf(buf, cap, "K %d %s\n", idx, sl__fmt_f01(vs, v));
   return (n > 0 && (size_t)n < cap) ? n : -1;
 }
 

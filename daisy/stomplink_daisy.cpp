@@ -137,9 +137,17 @@ static void UsbReceiveCallback(uint8_t* buff, uint32_t* len) {
 }
 
 static void UsbSend(const char* buf, int len) {
-  if (len > 0) {
-    hw.seed.usb_handle.TransmitInternal(
-        reinterpret_cast<uint8_t*>(const_cast<char*>(buf)), (size_t)len);
+  if (len <= 0) return;
+  // TransmitInternal drops the write if the IN endpoint is still busy with
+  // the previous transfer; retry briefly so bursts (e.g. the '?' replay of
+  // all knob/toggle lines) don't lose lines. Called from the main loop only.
+  for (int attempt = 0; attempt < 10; ++attempt) {
+    if (hw.seed.usb_handle.TransmitInternal(
+            reinterpret_cast<uint8_t*>(const_cast<char*>(buf)),
+            (size_t)len) == UsbHandle::Result::OK) {
+      return;
+    }
+    System::Delay(1);
   }
 }
 
