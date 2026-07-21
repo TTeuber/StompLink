@@ -1,10 +1,40 @@
 # StompLink
 
+[![CI](https://github.com/TTeuber/StompLink/actions/workflows/ci.yml/badge.svg)](https://github.com/TTeuber/StompLink/actions/workflows/ci.yml)
+
 A two-microcontroller guitar pedal: a **Daisy Seed** (STM32H750) runs the audio
 effects inside a [Hothouse](https://clevelandmusicco.com) pedal enclosure, and
 an **ESP32-S3** acts as a USB host that bridges the pedal to a WiFi web UI and
 mirrors every knob, switch, and footswitch on an OLED — live, in both
 directions.
+
+![The rig: Hothouse pedal (Daisy Seed inside, J-Link on SWD) wired over USB to
+an ESP32-S3 DevKitC driving an SSD1306 OLED](assets/hardware.jpg)
+
+![Turning a physical knob: the OLED and the web UI follow in real
+time](assets/knob-demo.gif)
+
+*Turning a physical knob — the OLED and browser follow live over
+USB → ESP32 → WebSocket ([full-quality video](assets/knob-demo.mp4)).*
+
+## The two boards, for the non-audio embedded crowd
+
+Despite the music branding, the **Daisy Seed is a general-purpose STM32
+board**: an STM32H750 (Cortex-M7 @ 480 MHz) system-on-module with 64 MB
+SDRAM, 8 MB QSPI flash, and a stereo audio codec wired to the MCU's SAI
+peripheral. Audio here is just a bidirectional DMA stream — the external
+codec does the analog conversion and clocks 48 kHz stereo samples through the
+H7's SAI (Serial Audio Interface), and libDaisy hands them to an
+interrupt-context callback in 1 ms blocks of floats. The "effects" are ordinary fixed-budget math inside that ISR; the
+knobs are plain STM32 ADC channels and the switches GPIOs, wired out by the
+Hothouse carrier board. Everything else — USB-OTG device, timers, GPIO — is
+stock STM32 peripheral work.
+
+The **ESP32-S3** (dual-core Xtensa LX7 @ 240 MHz, WiFi) plays the opposite
+role: no audio at all, but USB *host*, an embedded web server, a WebSocket
+broadcaster, and an I²C display. The split is the point — hard-real-time DSP
+stays on the M7 where a missed deadline is audible, and everything bursty
+(WiFi, HTTP, USB enumeration) lives on the S3.
 
 ```
                         ┌───────────────────────────┐
@@ -55,6 +85,8 @@ header shared by both firmwares and covered by host-side unit tests.
   font over `esp_lcd`, no LVGL.
 - **Host-tested protocol**: `make -C common/tests test` runs the round-trip /
   fuzz-ish suite on your dev machine, compiled both as C99 and as C++.
+- **CI for firmware**: GitHub Actions cross-builds both firmwares (arm-none-eabi
+  toolchain + ESP-IDF v5.5 container) and runs the protocol suite on every push.
 
 ## Hardware
 
@@ -167,6 +199,35 @@ Upstream (Daisy → ESP32/browser): `S <bypass> <enable-mask> <owner-mask>
 The ESP32 adds bridge-local `L` lines on the WebSocket only (USB link, IP,
 firmware version, footswitch counter). Full details in
 [`common/stomplink_proto.h`](common/stomplink_proto.h).
+
+## Three bugs this project surfaced
+
+Bring-up notes — each of these passed every desk check and failed only on
+real hardware, which is rather the point of a two-MCU project.
+
+1. **The link was dead because of USB VBUS sensing.** The Daisy enumerated
+   fine on a Mac but the ESP32 logged `HUB: Root port reset failed` forever.
+   The one electrical difference: the Mac supplies 5 V VBUS and the DevKitC's
+   OTG port doesn't. Stock libDaisy enables *VBUS sensing* on the Seed's
+   USB-FS port, so the (self-powered) Daisy silently ignored any bus reset
+   from a host that provides no 5 V. Fix: a two-line patch to
+   `usbd_conf.c` disabling VBUS sensing, shipped as
+   [`daisy/patches/`](daisy/patches/) + a `make patch-libdaisy` target so the
+   fix survives a fresh submodule checkout.
+
+2. **`printf("%.3f")` prints nothing on the target.** State lines arrived
+   with blank parameter fields — only on hardware. The Daisy links against
+   newlib-nano, which omits float formatting by default, and 278 host-side
+   protocol tests can't catch a *target libc* gap. Fix: the shared header
+   formats floats with integer math (`v*1000` → `"%d.%03d"`), so both
+   firmwares are immune by construction.
+
+3. **Burst writes silently dropped lines.** The full-state replay (`?`)
+   arrived with most of its 10 lines missing. libDaisy's CDC transmit
+   returns immediately while the IN endpoint is still busy with the previous
+   packet — no queue, no error surfaced up the stack. Fix: a bounded
+   retry-with-delay around the send, which is honest about the constraint
+   (a 1 kHz main loop can afford 1 ms; the audio ISR never touches USB).
 
 ## Known quirks
 

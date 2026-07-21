@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  protocol-tests:
+    name: Protocol unit tests (host, C99 + C++)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -C common/tests test
+
+  daisy-firmware:
+    name: Daisy firmware (arm-none-eabi)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: carlosperate/arm-none-eabi-gcc-action@v1
+        with:
+          release: '13.2.Rel1'
+      - run: make -C daisy patch-libdaisy
+      - run: make -C libDaisy -j$(nproc)
+      - run: make -C DaisySP -j$(nproc)
+      - run: make -C daisy -j$(nproc)
+
+  esp32-firmware:
+    name: ESP32-S3 firmware (ESP-IDF v5.5)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5
+          target: esp32s3
+          path: esp32
