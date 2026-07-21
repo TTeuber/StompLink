@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<!-- StompLink web UI. Copyright (C) 2026 Tyler Teuber
+     SPDX-License-Identifier: GPL-3.0-or-later
+     Served gzipped from ESP32 flash; see pack.sh. The WebSocket speaks the
+     same newline ASCII protocol as the USB link (common/stomplink_proto.h),
+     plus bridge-local 'L' status lines. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StompLink</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1e2128; --edge: #2e333d; --text: #e8e6e0;
+    --dim: #8a8f9a; --accent: #ffb454; --ok: #7fd962; --bad: #f07178;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 15px/1.45 "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    padding: 1.2rem; max-width: 980px; margin: 0 auto;
+  }
+  header { display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap;
+           margin-bottom: 1.2rem; }
+  h1 { font-size: 1.4rem; letter-spacing: .04em; }
+  h1 span { color: var(--accent); }
+  .badges { display: flex; gap: .5rem; margin-left: auto; }
+  .badge { border: 1px solid var(--edge); border-radius: 4px;
+           padding: .15rem .55rem; font-size: .8rem; color: var(--dim); }
+  .badge.on { color: var(--ok); border-color: var(--ok); }
+  .badge.off { color: var(--bad); border-color: var(--bad); }
+  main { display: grid; gap: 1rem;
+         grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  section { background: var(--panel); border: 1px solid var(--edge);
+            border-radius: 8px; padding: 1rem; }
+  section h2 { font-size: .95rem; text-transform: uppercase;
+               letter-spacing: .12em; margin-bottom: .8rem;
+               display: flex; align-items: center; }
+  .row { display: flex; align-items: center; gap: .6rem; margin: .55rem 0; }
+  .row label { width: 5.2em; color: var(--dim); font-size: .85rem;
+               text-transform: uppercase; letter-spacing: .06em; }
+  .row .hw { font-size: .7rem; color: var(--accent); width: 2.2em; }
+  input[type=range] { flex: 1; accent-color: var(--accent); height: 1.1rem; }
+  button, .seg b {
+    background: none; border: 1px solid var(--edge); border-radius: 5px;
+    color: var(--text); font: inherit; padding: .3rem .8rem; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { border-color: var(--accent); color: var(--accent); }
+  button.engaged { background: var(--accent); color: #14161a;
+                   border-color: var(--accent); }
+  .enable { margin-left: auto; font-size: .75rem; padding: .15rem .6rem; }
+  .seg { display: inline-flex; gap: .3rem; }
+  .seg b { font-weight: normal; font-size: .8rem; padding: .2rem .55rem; }
+  .seg b.sel { background: var(--accent); color: #14161a;
+               border-color: var(--accent); }
+  /* physical mirror */
+  .mirror .bar { flex: 1; height: 10px; border: 1px solid var(--edge);
+                 border-radius: 3px; overflow: hidden; }
+  .mirror .bar i { display: block; height: 100%; width: 0;
+                   background: var(--dim); transition: width .1s linear; }
+  .tgl { display: inline-block; width: 1.6em; text-align: center;
+         border: 1px solid var(--edge); border-radius: 4px; margin-right: .3rem;
+         color: var(--accent); }
+  .fs { margin-left: .6rem; color: var(--dim); }
+  .fs.flash { color: var(--ok); }
+  /* wifi form */
+  form .row input[type=text], form .row input[type=password] {
+    flex: 1; background: var(--bg); color: var(--text); font: inherit;
+    border: 1px solid var(--edge); border-radius: 5px; padding: .3rem .5rem;
+  }
+  #wifimsg { font-size: .8rem; color: var(--dim); margin-top: .4rem; }
+  footer { margin-top: 1.2rem; font-size: .75rem; color: var(--dim); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Stomp<span>Link</span></h1>
+  <div class="badges">
+    <div class="badge" id="b-ws">WS</div>
+    <div class="badge" id="b-usb">USB</div>
+    <div class="badge" id="b-net">NET</div>
+  </div>
+</header>
+
+<main>
+  <section>
+    <h2>Pedal
+      <button id="bypass" class="enable">…</button>
+    </h2>
+    <div class="row"><label>Daisy fw</label><span id="fw" style="color:var(--dim)">?</span></div>
+    <div class="row"><label>Tap</label>
+      <button id="tap" class="primary">TAP TEMPO</button>
+      <span id="bpm" style="color:var(--dim)"></span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Overdrive <button class="enable" data-fx="od">…</button></h2>
+    <div class="row"><label>Drive</label><span class="hw" data-hw="0"></span>
+      <input type="range" min="0" max="1000" data-p="0"></div>
+    <div class="row"><label>Level</label><span class="hw" data-hw="1"></span>
+      <input type="range" min="0" max="1000" data-p="1"></div>
+  </section>
+
+  <section>
+    <h2>Tremolo <button class="enable" data-fx="tr">…</button></h2>
+    <div class="row"><label>Rate</label><span class="hw" data-hw="2"></span>
+      <input type="range" min="0" max="1000" data-p="2"></div>
+    <div class="row"><label>Depth</label><span class="hw" data-hw="3"></span>
+      <input type="range" min="0" max="1000" data-p="3"></div>
+    <div class="row"><label>Wave</label><span class="hw" data-hw="4"></span>
+      <span class="seg" id="wave">
+        <b data-w="0">sin</b><b data-w="0.5">sqr</b><b data-w="1">ramp</b>
+      </span></div>
+  </section>
+
+  <section>
+    <h2>Delay <button class="enable" data-fx="dl">…</button></h2>
+    <div class="row"><label>Time</label><span class="hw" data-hw="5"></span>
+      <input type="range" min="0" max="1000" data-p="5"></div>
+    <div class="row"><label>Feedback</label><span class="hw" data-hw="6"></span>
+      <input type="range" min="0" max="1000" data-p="6"></div>
+    <div class="row"><label>Mix</label><span class="hw" data-hw="7"></span>
+      <input type="range" min="0" max="1000" data-p="7"></div>
+  </section>
+
+  <section class="mirror">
+    <h2>Hardware mirror</h2>
+    <div class="row"><label>K1 drive</label><span class="bar"><i data-k="0"></i></span></div>
+    <div class="row"><label>K2 level</label><span class="bar"><i data-k="1"></i></span></div>
+    <div class="row"><label>K3 rate</label><span class="bar"><i data-k="2"></i></span></div>
+    <div class="row"><label>K4 depth</label><span class="bar"><i data-k="3"></i></span></div>
+    <div class="row"><label>K5 time</label><span class="bar"><i data-k="4"></i></span></div>
+    <div class="row"><label>K6 mix</label><span class="bar"><i data-k="5"></i></span></div>
+    <div class="row"><label>Switches</label>
+      <span class="tgl" id="t0">·</span><span class="tgl" id="t1">·</span>
+      <span class="tgl" id="t2">·</span>
+      <span class="fs" id="fsind">FS</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>WiFi</h2>
+    <form id="wifiform">
+      <div class="row"><label>SSID</label><input type="text" name="ssid" autocomplete="off"></div>
+      <div class="row"><label>Pass</label><input type="password" name="pass"></div>
+      <div class="row"><label></label><button class="primary">Join network</button></div>
+    </form>
+    <div id="wifimsg">Joins your home WiFi; the SoftAP stays available.</div>
+  </section>
+</main>
+
+<footer>
+  ws payload = the USB serial protocol; open the dev console to watch it.
+  <label style="margin-left:.6em"><input type="checkbox" id="logws"> log</label>
+</footer>
+
+<script>
+"use strict";
+// Param index -> "effect name" tokens for the 'p' command (see proto header)
+const PARAMS = ["od drive","od level","tr rate","tr depth","tr wave",
+                "dl time","dl fb","dl mix"];
+const state = { params: new Array(8).fill(0.5), enmask: 0, ownmask: 0,
+                bypass: 1, fsCount: -1 };
+let ws = null, dragging = null, lastTap = 0;
+
+const $ = (q) => document.querySelector(q);
+const badge = (id, on, txtOn, txtOff) => {
+  const el = $(id);
+  el.className = "badge " + (on ? "on" : "off");
+  el.textContent = on ? txtOn : txtOff;
+};
+
+function send(line) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    if ($("#logws").checked) console.log("->", line);
+    ws.send(line + "\n");
+  }
+}
+
+// --- outgoing controls ---
+document.querySelectorAll("input[type=range]").forEach((el) => {
+  const p = +el.dataset.p;
+  el.addEventListener("pointerdown", () => (dragging = p));
+  el.addEventListener("pointerup", () => (dragging = null));
+  el.addEventListener("input", () => {
+    state.params[p] = el.value / 1000;
+    send(`p ${PARAMS[p]} ${(el.value / 1000).toFixed(3)}`);
+  });
+});
+document.querySelectorAll(".enable[data-fx]").forEach((el, i) => {
+  el.addEventListener("click", () => {
+    const on = (state.enmask >> i) & 1;
+    send(`e ${el.dataset.fx} ${on ? 0 : 1}`);
+  });
+});
+$("#bypass").addEventListener("click", () => send(`b ${state.bypass ? 0 : 1}`));
+$("#tap").addEventListener("click", () => {
+  send("t");
+  const now = performance.now();
+  if (now - lastTap < 2000) {
+    $("#bpm").textContent = Math.round(60000 / (now - lastTap)) + " bpm";
+  }
+  lastTap = now;
+});
+document.querySelectorAll("#wave b").forEach((el) => {
+  el.addEventListener("click", () => send(`p tr wave ${el.dataset.w}`));
+});
+$("#wifiform").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const body = new URLSearchParams(new FormData(ev.target)).toString();
+  const res = await fetch("/wifi", { method: "POST", body });
+  $("#wifimsg").textContent = await res.text();
+});
+
+// --- incoming state ---
+function renderState() {
+  document.querySelectorAll("input[type=range]").forEach((el) => {
+    const p = +el.dataset.p;
+    if (dragging !== p) el.value = Math.round(state.params[p] * 1000);
+  });
+  document.querySelectorAll(".hw[data-hw]").forEach((el) => {
+    const p = +el.dataset.hw;
+    el.textContent = (state.ownmask >> p) & 1 ? "" : "HW";
+    el.title = "parameter currently owned by the physical control";
+  });
+  document.querySelectorAll(".enable[data-fx]").forEach((el, i) => {
+    const on = (state.enmask >> i) & 1;
+    el.textContent = on ? "ON" : "OFF";
+    el.classList.toggle("engaged", !!on);
+  });
+  const b = $("#bypass");
+  b.textContent = state.bypass ? "BYPASSED" : "ACTIVE";
+  b.classList.toggle("engaged", !state.bypass);
+  document.querySelectorAll("#wave b").forEach((el) => {
+    const w = state.params[4];
+    const idx = w < 1 / 3 ? 0 : w < 2 / 3 ? 1 : 2;
+    el.classList.toggle("sel", +el.dataset.w === [0, 0.5, 1][idx]);
+  });
+}
+
+function handleLine(line) {
+  if ($("#logws").checked) console.log("<-", line);
+  const t = line.split(/\s+/);
+  switch (t[0]) {
+    case "S":
+      state.bypass = +t[1]; state.enmask = +t[2]; state.ownmask = +t[3];
+      for (let p = 0; p < 8; p++) state.params[p] = +t[4 + p];
+      renderState();
+      break;
+    case "K": {
+      const el = document.querySelector(`i[data-k="${t[1]}"]`);
+      if (el) el.style.width = (+t[2] * 100).toFixed(1) + "%";
+      break;
+    }
+    case "T": {
+      const el = $("#t" + t[1]);
+      if (el) el.textContent = ["↑", "·", "↓"][+t[2]] || "?";
+      break;
+    }
+    case "L":
+      if (t[1] === "usb") badge("#b-usb", +t[2] === 1, "USB", "USB");
+      else if (t[1] === "ip") badge("#b-net", t[2] !== "-",
+                                    t[2] !== "-" ? t[2] : "NET", "AP only");
+      else if (t[1] === "fw") $("#fw").textContent = t[2];
+      else if (t[1] === "fs" && +t[4] !== state.fsCount) {
+        if (state.fsCount >= 0) {
+          const el = $("#fsind");
+          el.textContent = "FS" + (+t[2] + 1) +
+                           ["", " x2", " hold"][+t[3]];
+          el.classList.add("flash");
+          setTimeout(() => el.classList.remove("flash"), 800);
+        }
+        state.fsCount = +t[4];
+      }
+      break;
+  }
+}
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => { badge("#b-ws", true, "WS", "WS"); send("?"); send("v"); };
+  ws.onclose = () => { badge("#b-ws", false, "WS", "WS"); setTimeout(connect, 1500); };
+  ws.onmessage = (ev) => ev.data.split("\n").forEach((l) => l && handleLine(l));
+}
+connect();
+renderState();
+</script>
+</body>
+</html>
