@@ -12,14 +12,11 @@ directions.
 an ESP32-S3 DevKitC driving an SSD1306 OLED](assets/hardware.jpg)
 
 ![Turning a physical knob: the OLED and the web UI follow in real
-time](assets/knob-demo.gif)
+time](https://github.com/user-attachments/assets/ddb39771-bd20-426f-83d6-eccd39ecd86c)
 
-*Turning a physical knob — the OLED and browser follow live over
-USB → ESP32 → WebSocket ([full-quality video](assets/knob-demo.mp4)).*
+## The two boards
 
-## The two boards, for the non-audio embedded crowd
-
-Despite the music branding, the **Daisy Seed is a general-purpose STM32
+The **Daisy Seed is a general-purpose STM32
 board**: an STM32H750 (Cortex-M7 @ 480 MHz) system-on-module with 64 MB
 SDRAM, 8 MB QSPI flash, and a stereo audio codec wired to the MCU's SAI
 peripheral. Audio here is just a bidirectional DMA stream — the external
